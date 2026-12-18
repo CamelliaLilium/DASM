@@ -1,0 +1,3 @@
+# The anonymous ZIP must contain the numeric arrays themselves.
+data/er_*/*.npz -filter -diff -merge -text
+data/SHA256SUMS text eol=lf

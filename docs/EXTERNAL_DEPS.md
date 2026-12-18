@@ -2,7 +2,7 @@
 
 ## Scope
 
-This repository already contains substantial local assets:
+For a self-contained input example, see the [example data guide](../review_examples/DATA.md). The listed full datasets and checkpoints are external dependencies. The paths below describe the original working layout:
 
 - training PKL datasets under `dataset/model_train/`
 - test PKL datasets under `dataset/model_test/`
@@ -26,7 +26,7 @@ These should be treated as the canonical repo-local defaults after path cleanup.
 
 ## Checkpoints
 
-Important reference checkpoints are already present in the repository. Examples include:
+Examples of checkpoint paths used by the original project include:
 
 - `models_collection/Transformer/adam_train_0.5/model_best_Transformer_AHCM_LSB_PMS_QIM_to_AHCM_LSB_PMS_QIM.pth.tar`
 - `models_collection/Transformer/sam_train_0.5_bs4096/model_best_Transformer_0.5.pth.tar`
@@ -41,7 +41,7 @@ The following files are required runtime assets, not disposable outputs:
 - `models_collection/wordTable/table_best_chinese.pth`
 - `models_collection/wordTable/table_best_english.pth`
 
-These are used by FS-MDP and must stay versioned and addressable.
+FS-MDP needs both tables. The anonymous archive contains only their Git LFS pointers. The included Transformer example is independent of these files.
 
 ## DAEF_VS baseline status
 
