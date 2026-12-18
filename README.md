@@ -28,6 +28,8 @@ Both validation and the target monitor use the same 16 held-out rows here becaus
 
 ### Implementation guide
 
+See [One DASM update](docs/IMPLEMENTATION.md) for a worked example of DSCL pairs and a pass-by-pass account of which ADGM quantities receive gradients.
+
 - **Labels and DSCL.** The first label column identifies the source algorithm group for both cover and stego. The second is the binary target. In [domain_contrastive_loss](optimizers_collection/DASM/dasm.py), positives have matching algorithm IDs and exclude the anchor. A cover and stego in the same group can therefore be positives.
 - **ADGM.** In [DomainCenterTracker](model_dasm_DomainGap.py), the clean pass updates the moving averages once with detached features. The loss uses current batch distances from the pooled cover center to each active stego center. Both the distances and their maximum carry gradients. The temperature and weights use detached values. The perturbed pass recomputes the live distances and maximum without updating the moving averages.
 - **Checks.** See [gradient tests](tests/test_adgm_gradient_flow.py) and [edge cases](tests/test_adgm_edge_cases.py). The commands above use the existing model and optimizer.

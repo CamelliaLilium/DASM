@@ -1,24 +1,10 @@
 """
-DASM + Adaptive Domain Gap Learning
+DASM for multi-domain voice stream steganalysis.
 
-Core Ideas:
-- SAM finds sharp directions via perturbation to escape saddle points
-- Contrastive loss preserves domain gap info, preventing "pseudo-flat" saddle points
-- Joint optimization: min_w max_{||eps||<=rho} [L_cls(w+eps) + lambda*L_contrast(w+eps)]
-
-Adaptive Domain Gap Learning:
-- Online domain center tracking: EMA update for each domain center mu_k
-- Adaptive weights: w_k = softmax(-d_k / tau_gap), smaller gap -> larger weight
-  -> Model auto-discovers hard-to-separate domains (e.g., PMS) without explicit specification
-- Relative gap loss: L_gap = 1 - d_min / d_max (no fixed target, always has gradient)
-- Split temperatures: contrast_tau for contrastive loss, tau_gap (adaptive) for weights
-
-Advantages:
-- Minimal hyperparameters: contrast_tau only (tau_gap is adaptive)
-- No fixed target needed, adapts to different embedding rates
-- Gradient signal persists throughout training
-- Self-normalized loss [0,1), no gap_lambda needed
-- Suitable for top-tier conference narrative
+With DSCL enabled, the Transformer computes CE + DSCL + ADGM in both
+passes. The clean pass updates detached EMA centers for adaptive weights.
+Each pass computes its own differentiable distances from batch features.
+See docs/IMPLEMENTATION.md for the label mapping and gradient paths.
 
 References:
 - Center Loss (ECCV 2016): https://ydwen.github.io/papers/WenECCV16.pdf
@@ -91,13 +77,6 @@ DOMAIN_MAP = {
 DOMAIN_NAME_MAP = {v: k for k, v in DOMAIN_MAP.items()}
 
 # ==================== Adaptive Domain Gap Learning ====================
-# Core design:
-# - Relative gap loss: L = 1 - d_min / d_max (no fixed target, always has gradient)
-# - Adaptive weights: w_k = softmax(-d_k / tau_gap), smaller gap -> larger weight
-# - Split temperatures for contrastive loss and adaptive weights (tau_gap is adaptive)
-# ======================================================================
-
-
 class DomainCenterTracker:
     """
     Online Domain Center Tracker
@@ -198,23 +177,17 @@ class DomainCenterTracker:
     
     def compute_adaptive_gap_loss(self, features, domain_labels, class_labels):
         """
-        Adaptive Domain Gap Loss with Relative Gap
-        
-        Core Formula:
-        - Adaptive weights: w_k = softmax(-d_k / tau_gap), smaller gap -> larger weight
-        - Relative gap loss: L_gap = 1 - d_min / d_max (encourage uniformity of gaps)
-        
-        Advantages:
-        - No fixed target distance needed, adapts to different embedding rates
-        - Gradient signal persists throughout training
-        - tau_gap is adaptive (computed from current gap distribution)
-        
+        Update detached EMA centers and compute diagnostic statistics.
+
+        The training loop uses the scalar returned by compute_live_gap_loss
+        for backpropagation. This method updates the tracker once per batch.
+
         Args:
             features: (N, d_model) Current batch features
             domain_labels: (N,) Domain labels (QIM=0, PMS=1, LSB=2, AHCM=3)
             class_labels: (N,) Class labels (Cover=0, Stego=1)
         Returns:
-            loss: Domain gap loss (scalar)
+            loss: Detached EMA diagnostic (scalar)
             gap_info: Current gap info (for logging)
             weights_info: Adaptive weights for each domain (for logging)
         """
@@ -247,12 +220,11 @@ class DomainCenterTracker:
         # Softmax to compute adaptive weights
         adaptive_weights = F.softmax(-gap_values / gap_tau, dim=0)
         
-        # Compute relative gap loss: encourage min gap to approach max gap
-        # L = 1 - d_min / d_max, range [0, 1), lower is better
+        # Track the extrema for reporting.
         d_max = gap_values.max()
         d_min = gap_values.min()
         
-        # Differentiable computation using actual center distances
+        # Distances here use the detached moving centers.
         diff_dists = []
         for domain_id in domain_ids:
             diff_dist = torch.norm(self.cover_center - self.centers[domain_id], p=2)
@@ -262,8 +234,7 @@ class DomainCenterTracker:
         d_max_diff = diff_dists.max()
         d_min_diff = diff_dists.min()
         
-        # Weighted gap loss: make tau_gap affect gradients
-        # Larger weight on smaller gaps -> push them to expand
+        # Compute the weighted EMA diagnostic.
         weighted_gap = torch.sum(adaptive_weights * diff_dists)
         weighted_gap_loss = 1.0 - weighted_gap / (d_max_diff + 1e-6)
         
@@ -298,7 +269,7 @@ class DomainCenterTracker:
             domain_labels: (N,) Domain labels (QIM=0, PMS=1, LSB=2, AHCM=3)
             class_labels: (N,) Binary class labels (Cover=0, Stego=1)
             ema_gaps: Optional dict {domain_id: gap_value} from EMA tracker for adaptive weights.
-                      If None, uses live gaps as weights (detached).
+                      If None, computes weights from detached batch distances.
 
         Returns:
             loss: differentiable scalar (requires_grad=True on valid batch) or 0.0 tensor with skip
@@ -754,9 +725,9 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, scheduler
     use_contrast = args.use_contrast
 
     print(f"\n[Adaptive Domain Gap Learning] enabled:")
-    print(f"  Relative gap loss: L = 1 - d_min / d_max (self-normalized, no lambda needed)")
-    print(f"  Adaptive weights: w_k = softmax(-d_k / tau_gap), smaller gap -> larger weight")
-    print(f"  Model will auto-discover hard-to-separate domains and assign higher weights\n")
+    print(f"  ADGM loss: 1 - sum(w_k * d_k) / (max(d_k) + 1e-6), d_k = batch distance")
+    print(f"  Adaptive weights: softmax(-g / tau_gap), g = EMA distances with detached batch fallback")
+    print(f"  Smaller weighting distances receive larger weights.\n")
     # ====================================================
 
     print(f"Training on domains: {args.train_domains}, test_domains (target monitor): {args.test_domains}")

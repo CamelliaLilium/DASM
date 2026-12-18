@@ -1,15 +1,4 @@
-"""
-Test suite for ADGM (Adaptive Domain Gap Modulation) gradient flow.
-
-These tests encode the DESIRED (post-repair) behavior:
-1. gap_loss must be differentiable (has grad_fn)
-2. gap_loss must change gradient direction
-3. rho must scale perturbation norm (already working)
-4. perturbed gap must use perturbed features (not stale centers)
-
-Tests 1, 2, 4 FAIL on current broken code.
-Test 3 PASSES on current code (rho already effective).
-"""
+"""ADGM gradient and perturbation checks on synthetic inputs."""
 
 import os
 import sys
@@ -37,12 +26,7 @@ class TestADGMGradientFlow(unittest.TestCase):
         self.batch_size = 32
         
     def test_live_gap_loss_is_differentiable(self):
-        """
-        Test 1: gap_loss must have grad_fn (be differentiable).
-        
-        EXPECTED: FAIL on current code (features.detach() at line 137 kills gradient)
-        EXPECTED: PASS after repair (remove detach)
-        """
+        """Check that the loss on a valid batch has a gradient function."""
         # Build synthetic batch
         features = torch.randn(self.batch_size, self.feature_dim, 
                               requires_grad=True, device=self.device)
@@ -79,15 +63,7 @@ class TestADGMGradientFlow(unittest.TestCase):
                             "gap_loss must have grad_fn (be differentiable)")
         
     def test_adgm_changes_gradient_direction(self):
-        """
-        Test 2: gap_loss must change gradient direction.
-        
-        Compute gradients with and without gap_loss.
-        Assert: cosine similarity < 0.9999 (gap_loss changes direction).
-        
-        EXPECTED: FAIL on current code (gap_loss has zero gradient)
-        EXPECTED: PASS after repair (gap_loss is differentiable)
-        """
+        """Compare feature gradients with and without ADGM on the same synthetic batch."""
         # Build minimal model
         model = nn.Linear(self.feature_dim, 2, device=self.device)
         
@@ -152,13 +128,7 @@ class TestADGMGradientFlow(unittest.TestCase):
                        f"Cosine similarity: {cosine_sim:.6f} (should be < 0.9999)")
         
     def test_rho_scales_perturbation_norm(self):
-        """
-        Test 3: rho must scale perturbation norm.
-        
-        For increasing rho values, perturbation norm should increase monotonically.
-        
-        EXPECTED: PASS on current code (rho already effective for SAM step)
-        """
+        """Check that the first-step perturbation norm increases with rho."""
         rho_values = [0.01, 0.03, 0.05, 0.1]
         perturbation_norms = []
         
@@ -202,24 +172,7 @@ class TestADGMGradientFlow(unittest.TestCase):
                            f"rho={rho_values[i+1]}: {perturbation_norms[i+1]:.6f}")
     
     def test_perturbed_gap_uses_perturbed_features(self):
-        """
-        Test 4: perturbed gap loss must use perturbed features (not stale centers).
-        
-        Simulate a training step:
-        1. Forward on clean params -> gap_loss_clean, centers updated
-        2. Perturb params (SAM first_step)
-        3. Forward on perturbed params -> gap_loss_perturbed
-        
-        Assert: gap_loss_perturbed has grad_fn (is differentiable)
-        
-        EXPECTED: FAIL on current code (gap_loss_perturbed won't have grad_fn)
-        EXPECTED: PASS after repair (gap_loss_perturbed is differentiable)
-        
-        Note: This test validates that the perturbed forward pass can compute
-        a differentiable gap loss. The actual center update happens in
-        compute_adaptive_gap_loss, so we just need to ensure the loss is
-        differentiable (has grad_fn).
-        """
+        """Check differentiability on a fresh feature tensor after the perturbation step."""
         # Create model
         model = nn.Linear(self.feature_dim, 2, device=self.device)
         
